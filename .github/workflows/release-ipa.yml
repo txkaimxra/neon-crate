@@ -1,0 +1,35 @@
+name: Publish unsigned IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-ipa.yml'
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NeonCrate-unsigned
+          run-id: '52436697815'
+          github-token: ${{ github.token }}
+          path: release-files
+      - name: Verify IPA archive
+        run: |
+          unzip -t release-files/NeonCrate-unsigned.ipa
+          unzip -Z1 release-files/NeonCrate-unsigned.ipa | grep -Fx 'Payload/NeonCrate.app/NeonCrate'
+      - name: Publish public prerelease without credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v0.1.0 >/dev/null 2>&1; then
+            echo 'Release already exists; no files replaced.'
+          else
+            gh release create v0.1.0 release-files/NeonCrate-unsigned.ipa --target 978b9e8ad11c1f9395742ddc310f99fee32ffebf --title 'Neon Crate 0.1.0 (unsigned)' --notes 'First native iOS prototype. The IPA is unsigned and must be signed with your own valid iOS certificate and provisioning profile before installation.' --prerelease
+          fi
