@@ -1,0 +1,40 @@
+name: iOS build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project
+        run: unzip -q NeonCrate-source.zip -d project
+      - run: brew install xcodegen
+      - name: Generate project and compile
+        working-directory: project
+        run: |
+          xcodegen generate
+          xcodebuild -project NeonCrate.xcodeproj -scheme NeonCrate -configuration Release -destination 'generic/platform=iOS' -derivedDataPath .build CODE_SIGNING_ALLOWED=NO build
+      - name: Choose an iPhone simulator
+        id: sim
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+      - name: Run unit tests
+        working-directory: project
+        run: xcodebuild -project NeonCrate.xcodeproj -scheme NeonCrate -destination 'platform=iOS Simulator,id=${{ steps.sim.outputs.id }}' -derivedDataPath .testbuild CODE_SIGNING_ALLOWED=NO test
+      - name: Package unsigned IPA
+        working-directory: project
+        run: |
+          mkdir -p package/Payload
+          cp -R .build/Build/Products/Release-iphoneos/NeonCrate.app package/Payload/
+          cd package
+          zip -qr ../../NeonCrate-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeonCrate-unsigned
+          path: NeonCrate-unsigned.ipa
